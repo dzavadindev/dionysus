@@ -3,11 +3,12 @@
 //! This module contains the data model and operations that a user interface
 //! can build on.
 
+pub mod config;
 pub mod desktop;
 pub mod freq_store;
 pub mod launcher;
 pub mod search;
-pub mod watcher;
+pub mod watchers;
 
 pub use launcher::{LaunchError, Launcher};
 

@@ -172,6 +172,23 @@ struct Setting<'a> {
 /// Resolves XDG environment variables (and their defaults), then discovers
 /// `.ini` files in their `dionysus` subdirectories in descending priority order.
 pub fn config_paths() -> Result<Vec<PathBuf>, ConfigError> {
+    let (user_dir, system_dirs) = xdg_directories();
+    paths_for_dirs(user_dir.as_deref(), &system_dirs)
+}
+
+/// Returns the config directories themselves, including ones not yet created,
+/// so a watcher can notice new files and newly created directories.
+pub fn watch_dirs() -> Vec<PathBuf> {
+    let (user_dir, system_dirs) = xdg_directories();
+    user_dir
+        .into_iter()
+        .chain(system_dirs)
+        .map(|dir| dir.join(CONFIG_DIR))
+        .collect()
+}
+
+/// Applies XDG absolute-path and fallback rules shared by discovery and watching.
+fn xdg_directories() -> (Option<PathBuf>, Vec<PathBuf>) {
     let user_dir = env::var_os("XDG_CONFIG_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -186,10 +203,10 @@ pub fn config_paths() -> Result<Vec<PathBuf>, ConfigError> {
     let system_dirs = env::var_os("XDG_CONFIG_DIRS")
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "/etc/xdg".into());
-    let system_dirs: Vec<_> = env::split_paths(&system_dirs)
+    let system_dirs = env::split_paths(&system_dirs)
         .filter(|dir| dir.is_absolute())
         .collect();
-    paths_for_dirs(user_dir.as_deref(), &system_dirs)
+    (user_dir, system_dirs)
 }
 
 /// Lists files in each directory and groups them by priority: user `config.ini`,

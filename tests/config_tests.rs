@@ -1,4 +1,4 @@
-use dionysus::config::{self, Config, ConfigError, Rgb};
+use dionysus::core::config::{self, Config, ConfigError, Rgb};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

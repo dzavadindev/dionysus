@@ -1,7 +1,10 @@
-use super::{animation::ResultsHeightAnimator, style::UiMetrics};
-use dionysus::{
-    config::Config,
-    core::{LaunchError, Launcher, desktop, search::SearchMode, watcher},
+use super::{StyleSheet, animation::ResultsHeightAnimator, style::UiMetrics};
+use dionysus::core::{
+    LaunchError, Launcher,
+    config::{self, Config},
+    desktop,
+    search::SearchMode,
+    watchers::{app_watcher, config_watcher::ConfigWatcher},
 };
 use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
 use notify::RecommendedWatcher;
@@ -9,6 +12,9 @@ use relm4::{
     ComponentParts, ComponentSender, SimpleComponent,
     gtk::{self, gdk, gio, glib, prelude::*},
 };
+use std::time::Duration;
+
+const CONFIG_RELOAD_DELAY: Duration = Duration::from_millis(180);
 
 #[derive(Debug)]
 pub struct WindowModel {
@@ -18,6 +24,10 @@ pub struct WindowModel {
     scroller: gtk::ScrolledWindow,
     list: gtk::ListBox,
     results_height: ResultsHeightAnimator,
+    config: Config,
+    stylesheet: StyleSheet,
+    config_watcher: Option<ConfigWatcher>,
+    config_reload_generation: u64,
     _watcher: Option<RecommendedWatcher>,
 }
 
@@ -32,6 +42,8 @@ pub enum WindowInput {
     QueryChanged(String),
     ToggleSearchMode,
     CatalogChanged,
+    ConfigFilesChanged,
+    ReloadConfig(u64),
 }
 
 #[relm4::component(pub)]
@@ -104,8 +116,7 @@ impl SimpleComponent for WindowModel {
         root: gtk::Window,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
-        super::load_styles(&config);
-        let metrics = UiMetrics::from_config(&config.ui);
+        let stylesheet = StyleSheet::new(&config);
         init_layer_shell(&root);
         init_key_handler(&root, &sender);
 
@@ -116,7 +127,7 @@ impl SimpleComponent for WindowModel {
         });
         relm4::main_application().add_action(&toggle_action);
 
-        let watcher = watcher::init_watcher({
+        let watcher = app_watcher::init_watcher({
             let sender = sender.clone();
             move |event| match event {
                 Ok(event)
@@ -134,6 +145,13 @@ impl SimpleComponent for WindowModel {
         .map_err(|error| eprintln!("Could not watch desktop entries: {error}"))
         .ok();
 
+        let config_watcher = ConfigWatcher::new(config::watch_dirs(), {
+            let sender = sender.clone();
+            move || sender.input(WindowInput::ConfigFilesChanged)
+        })
+        .map_err(|error| eprintln!("Could not watch config directories: {error}"))
+        .ok();
+
         let mut model = WindowModel {
             launcher,
             window: root.clone(),
@@ -141,6 +159,10 @@ impl SimpleComponent for WindowModel {
             scroller: gtk::ScrolledWindow::new(),
             list: gtk::ListBox::new(),
             results_height: ResultsHeightAnimator::new(),
+            config,
+            stylesheet,
+            config_watcher,
+            config_reload_generation: 0,
             _watcher: watcher,
         };
 
@@ -149,22 +171,13 @@ impl SimpleComponent for WindowModel {
         let scroller = &model.scroller;
         let widgets = view_output!();
 
-        let (_, prompt_height, _, _) = model.prompt.measure(gtk::Orientation::Vertical, -1);
-        // Preserve room for the prompt when font/item scales exceed the requested window height.
-        let window_height = metrics
-            .window_height
-            .max(prompt_height + metrics.panel_vertical_space + 1);
-        root.set_default_size(metrics.window_width, window_height);
-        model.results_height.set_limit(
-            &model.scroller,
-            window_height - prompt_height - metrics.panel_vertical_space,
-        );
+        model.update_geometry();
         model.rebuild_list();
 
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, message: Self::Input, _sender: ComponentSender<Self>) {
+    fn update(&mut self, message: Self::Input, sender: ComponentSender<Self>) {
         match message {
             WindowInput::ToggleRequested => {
                 if self.window.is_visible() {
@@ -209,14 +222,70 @@ impl SimpleComponent for WindowModel {
                 self.launcher.replace_catalog(desktop::load_app_entries());
                 self.rebuild_list();
             }
+            WindowInput::ConfigFilesChanged => {
+                // Ignore older timers rather than removing a GLib source that may have fired.
+                self.config_reload_generation = self.config_reload_generation.wrapping_add(1);
+                let generation = self.config_reload_generation;
+                glib::timeout_add_local_once(CONFIG_RELOAD_DELAY, move || {
+                    sender.input(WindowInput::ReloadConfig(generation));
+                });
+            }
+            WindowInput::ReloadConfig(generation) => {
+                if generation != self.config_reload_generation {
+                    return;
+                }
+                if let Some(watcher) = &mut self.config_watcher {
+                    watcher.refresh();
+                }
+                match config::load() {
+                    Ok(loaded) => {
+                        let config = if let Some(loaded) = loaded {
+                            for warning in loaded.warnings {
+                                eprintln!("Config warning: {warning}");
+                            }
+                            loaded.config
+                        } else {
+                            Config::default()
+                        };
+                        self.apply_config(config);
+                    }
+                    Err(error) => {
+                        eprintln!("Invalid config: {error}. Keeping the last valid appearance.")
+                    }
+                }
+            }
         }
     }
 }
 
 impl WindowModel {
+    fn apply_config(&mut self, config: Config) {
+        if config != self.config {
+            self.results_height.stop(&self.scroller);
+            self.stylesheet.update(&config);
+            self.config = config;
+            self.update_geometry();
+        }
+    }
+
+    fn update_geometry(&mut self) {
+        let metrics = UiMetrics::from_config(&self.config.ui);
+        let (_, prompt_height, _, _) = self.prompt.measure(gtk::Orientation::Vertical, -1);
+        // Keep the prompt usable even when its font exceeds the requested height.
+        let window_height = metrics
+            .window_height
+            .max(prompt_height + metrics.panel_vertical_space + 1);
+        self.window
+            .set_default_size(metrics.window_width, window_height);
+        self.results_height.set_limit(
+            &self.scroller,
+            window_height - prompt_height - metrics.panel_vertical_space,
+        );
+    }
+
     fn hide_and_reset(&mut self) {
         self.results_height.stop(&self.scroller);
-        self.window.hide();
+        self.window.set_visible(false);
         self.launcher.reset();
         self.prompt.set_text("");
         self.rebuild_list();

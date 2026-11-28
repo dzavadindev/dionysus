@@ -1,8 +1,9 @@
 mod ui;
 
-use dionysus::{
+use dionysus::core::{
+    Launcher,
     config::{self, Config, Rgb},
-    core::{Launcher, desktop},
+    desktop,
 };
 use relm4::{
     RelmApp,
@@ -103,7 +104,7 @@ fn print_config() {
         show_color(config.colors.secondary),
         show_color(config.colors.tertiary)
     );
-    println!("Appearance settings take effect when the launcher starts; restart to reload.");
+    println!("The running launcher watches configuration files and reloads valid changes.");
 }
 
 /// Prints the available command-line commands.

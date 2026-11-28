@@ -1,6 +1,6 @@
 //! Default palette and CSS overrides generated from validated launcher settings.
 
-use dionysus::config::{ColorsConfig, Config, Rgb, UiConfig};
+use dionysus::core::config::{ColorsConfig, Config, Rgb, UiConfig};
 
 const DEFAULT_PRIMARY: Rgb = Rgb {
     red: 30,

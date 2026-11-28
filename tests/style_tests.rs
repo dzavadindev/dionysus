@@ -1,7 +1,7 @@
 #[path = "../src/ui/style.rs"]
 mod style;
 
-use dionysus::config::{ColorsConfig, Config, Rgb};
+use dionysus::core::config::{ColorsConfig, Config, Rgb};
 use style::{Palette, UiMetrics};
 
 fn rgb(red: u8, green: u8, blue: u8) -> Rgb {
@@ -80,7 +80,7 @@ fn geometry_and_type_scales_are_independent() {
 
 #[test]
 fn parsed_ini_values_feed_palette_and_layout() {
-    let config = dionysus::config::parse(
+    let config = dionysus::core::config::parse(
         "[ui]\nh_scale=1.5\nv_scale=0.75\nitem_scale=2\nfont_scale=1.25\n[colors]\nprimary=#f0f0f0",
     )
     .unwrap();
