@@ -55,16 +55,24 @@ fn run_daemon() {
 
 /// Activates the already-running application instance.
 fn activate_existing() -> bool {
+    let pid = std::process::id();
+    eprintln!("Toggle [{pid}]: creating GTK application");
     let application = Application::builder()
         .application_id(APPLICATION_ID)
         .build();
 
-    if application.register(None::<&gio::Cancellable>).is_err() {
+    eprintln!("Toggle [{pid}]: registering with session bus");
+    if let Err(error) = application.register(None::<&gio::Cancellable>) {
+        eprintln!("Toggle [{pid}]: registration failed: {error}");
         return false;
     }
 
-    if application.is_remote() {
+    let remote = application.is_remote();
+    eprintln!("Toggle [{pid}]: registered; is_remote={remote}");
+    if remote {
+        eprintln!("Toggle [{pid}]: activating toggle action");
         application.activate_action("toggle", None);
+        eprintln!("Toggle [{pid}]: activate_action returned");
         true
     } else {
         false
@@ -129,6 +137,7 @@ fn main() {
             if !activate_existing() {
                 eprintln!("No running dionysus instance found.");
             }
+            eprintln!("Toggle [{}]: command finished", std::process::id());
         }
         Some("config") => print_config(),
         Some("help") | Some("--help") | None => print_help(),

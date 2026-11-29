@@ -18,6 +18,8 @@ fn default_palette_preserves_spotlight_colors() {
     let css = style::css(&Config::default());
     assert!(css.contains("@define-color dy-panel rgba(30, 33, 42, 0.97)"));
     assert!(css.contains("@define-color dy-focus #465a81"));
+    assert!(css.contains("@define-color dy-indicator-bg #465a81"));
+    assert!(css.contains("@define-color dy-indicator-text #f2f3f7"));
     assert!(css.contains("entry.dionysus-prompt { min-height: 48px;"));
     assert!(css.contains("list.dionysus-list row { min-height: 36px;"));
 }
@@ -50,6 +52,16 @@ fn explicit_colors_win_and_focus_text_stays_readable() {
     assert_eq!(palette.secondary, rgb(250, 250, 250));
     assert_eq!(palette.tertiary, rgb(255, 255, 255));
     assert_eq!(palette.selected_text, rgb(28, 31, 38));
+    let css = style::css(&Config {
+        colors: ColorsConfig {
+            primary: Some(rgb(10, 20, 30)),
+            secondary: Some(rgb(250, 250, 250)),
+            tertiary: Some(rgb(255, 255, 255)),
+        },
+        ..Config::default()
+    });
+    assert!(css.contains("@define-color dy-indicator-bg #ffffff"));
+    assert!(css.contains("@define-color dy-indicator-text #1c1f26"));
 
     let derived = Palette::from_config(&ColorsConfig {
         primary: Some(rgb(10, 20, 30)),

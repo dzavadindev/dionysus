@@ -1,7 +1,20 @@
 //! Filesystem watching for freedesktop application directories.
 
 use freedesktop_desktop_entry as fde;
-use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+
+/// Returns true only for changes that can alter the application catalog.
+/// Reading entries during a scan can emit access events; rescanning for those
+/// events would cause the scan to trigger itself indefinitely.
+pub fn affects_catalog(event: &Event) -> bool {
+    matches!(
+        event.kind,
+        EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+    ) && event
+        .paths
+        .iter()
+        .any(|path| path.extension().is_some_and(|ext| ext == "desktop"))
+}
 
 /// Starts watching the standard freedesktop application directories.
 ///

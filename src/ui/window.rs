@@ -130,12 +130,7 @@ impl SimpleComponent for WindowModel {
         let watcher = app_watcher::init_watcher({
             let sender = sender.clone();
             move |event| match event {
-                Ok(event)
-                    if event
-                        .paths
-                        .iter()
-                        .any(|path| path.extension().is_some_and(|ext| ext == "desktop")) =>
-                {
+                Ok(event) if app_watcher::affects_catalog(&event) => {
                     sender.input(WindowInput::CatalogChanged);
                 }
                 Err(error) => eprintln!("Desktop watcher error: {error}"),
